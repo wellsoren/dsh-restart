@@ -178,7 +178,7 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.locale.register(NS, { zh, en }))
         ctx.effect(() => ctx.commandUi.register({
           name: 'restart status',
-          description: () => '查看重启契约、MainPID 与运行中代理数',
+          description: () => '查看重启方式与运行中代理数',
           available: () => true,
           ui: {
             kind: 'action',

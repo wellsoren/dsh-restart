@@ -1,33 +1,47 @@
 # dsh-restart
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-%E2%89%A5%200.2.2--rc.5-5b6cf0)](https://github.com/deepseek-ai/deepseek-harness)
+给 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）侧边栏「更多」菜单加两行：**重载插件** 和 **重启 DSH**。
 
-给 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的侧边栏「更多」菜单加两行：
-
-- **重载插件**：改完插件或配置，一点就生效。连接不断、页面不刷新、会话不丢。
-- **重启 DSH**：干净退出，由 systemd 立刻拉起，页面自动重连。
-
-本插件适用于 Linux 系统下的 DSH：重载随时可用；重启依赖 systemd，需要 DSH 由 systemd 托管并设置 `Restart=always`。
+当前版本：`0.1.2`。Linux（systemd 托管）与 Windows（DSH Desktop 桌面版）双平台支持；Linux 路径沿用 0.1.0 的 systemd 逻辑，Windows 路径为本次新增。
 
 一句话：**能重载就别重启，必须重启时重启得干净。**
 
 > English summary at the end.
 
-## 安装
+## 简介与作用
+
+改完插件、配置或宿主模块后，通常有两种生效方式：
+
+- 小改动：**重载插件**，连接不断、页面不刷新、会话不丢。
+- 需要整体换进程：**重启 DSH**，Windows 下窗口会关闭并自动重开，Linux 下由 systemd 立刻拉起。
+
+具体能力：
+
+- 侧边栏「更多」菜单直接操作，不需要记命令。
+- 重启前检查运行环境；检查不通过时明确说明原因，不会把服务停掉。
+- 有代理正在运行时先警告，二次确认后才中断。
+- Linux 自动从 `/proc/self/cgroup` 识别主管 DSH 的 systemd unit，不写死服务名。
+- Windows 自动识别 DSH Desktop 的 Host 进程与 Electron 主进程，由独立助手在应用进程之外完成重启。
+- Windows 的重启链路已用与桌面版同款的 Electron 子进程验证；真实窗口的端到端重启请在保存工作后执行一次 `/restart` 确认（开发机没有自动触发，以免中断当前会话）。
+
+## 适用场景
+
+- 插件更新后提示「需整体重启才生效」。
+- 改动了宿主模块、未托管插件，HMR 无法就地替换。
+- 配置变更需要重新创建进程才能加载。
+- DSH Desktop 在 Windows 上运行，希望菜单里的「重启 DSH」真正可用。
+
+## 如何安装和使用
 
 要求：DSH 0.2.x（≥ `0.2.2-rc.5`）。
 
 1. 打开 DSH 的 **插件（Plugins）→ 添加插件（Add plugin）**。
-2. 输入仓库地址 `https://github.com/wellsoren/dsh-restart`；也可以先 `git clone` 再选本地目录。
+2. 输入仓库地址 `https://github.com/wellsoren/dsh-restart`，或选择本地插件目录（当前修复版用本地目录安装）。
 3. 安装并启用后刷新一次页面，菜单才会出现。
-4. 让 systemd 在 DSH 退出后自动拉起（一次性）。执行一次 `/restart`：如果还没配好，插件会查出主管当前进程的 unit，把要执行的命令原样告诉你，复制执行即可（非 systemd 环境则只提示不支持重启）。
+4. Linux：让 systemd 在 DSH 退出后自动拉起。执行一次 `/restart`，若未配置，插件会打印当前 unit 的 drop-in 命令，复制执行即可。
+5. Windows：确认 DSH 是从桌面窗口启动的（不是命令行里的 `dsh` 子进程），菜单中的「重启 DSH」会自动走桌面重启路径。
 
-没配好也没关系：重启行会变红并拒绝执行，不会把服务停掉；配好后再点一次即可恢复。
-
-## 使用
-
-侧边栏面板列表的「更多」菜单底部多了两行：
+菜单项：
 
 | 菜单项 | 行为 |
 | --- | --- |
@@ -36,54 +50,61 @@
 | 重启 DSH（有代理运行） | 变成琥珀色警示「确认中断并重启 / N 个代理正在运行」；再点才执行 |
 | 重启 DSH（条件不满足） | 变红并说明原因；修好后可以再点一次重新检查 |
 
-![侧边栏「更多」菜单里的「重载插件」和「重启 DSH」](restart-location.png)
-
-菜单不方便用时，也可以直接发命令：
+命令：
 
 | 命令 | 作用 |
 | --- | --- |
 | `/reload` | 立即重载插件与配置 |
 | `/restart` | 检查后重启；有代理运行时拒绝并提示 |
-| `/restart now` | 强制重启（跳过代理检查，仍校验 systemd） |
+| `/restart now` | 强制重启（跳过代理检查，仍校验运行环境） |
 | `/restart check` | 只检查，不重启 |
-| `/restart status` | 查看 unit、`Restart` 配置、MainPID、运行中代理数 |
+| `/restart status` | 查看重启方式、Host/主进程 PID、运行中代理数 |
 
-几点说明：
+## 依赖和环境
 
-- 重启期间页面会短暂断线，恢复后自动重连，不需要刷新；被中断的回合不会自动续跑。
-- 每次操作都会在当前会话留下一条命令卡片（例如 `/restart check · 可以重启…`），方便回看。
-- 菜单文案跟随界面语言（中/英）；命令输出固定中文。
+- DSH：`>=0.2.2-rc.5 <0.3.0-0`。
+- Linux：systemd 托管的 DSH 进程；需要 unit 设置 `Restart=always`。
+- Windows：DSH Desktop 桌面版；使用系统自带的 Windows PowerShell 5.1，不额外安装依赖。
+- 不依赖网络；不读取凭据文件。
 
-## 工作原理
-
-- 菜单动作走 DSH 的命令通道，不额外开 HTTP 接口。
-- 重载 = 宿主 HMR 的 `reconcileProfile()`：只替换能就地替换的模块，需要整体重启时会明确提示。
-- 重启 = 先确认当前 unit 的 `LoadState=loaded` 且 `Restart=always`，再 `appExit(0)`；unit 从 `/proc/self/cgroup` 自动识别，不写死名字。
-- 非 systemd 环境（容器、用户级 scope）只提供重载，重启会被拒绝并说明原因。
-
-## 已知限制
+## 边界和限制
 
 - 重启会中断正在运行的回合和子代理，且不会自动续跑。
-- 只重启主管本进程的那个 systemd unit，不处理其他服务。
-- 能打开 GUI 的人都能触发重启（DSH 单用户模型），不要把 DSH 暴露给不信任的人。
-- 重载不是万能的：宿主模块或未托管的插件会继续跑旧代码，提示「需整体重启」时请用重启。
+- Linux 只重启主管本进程的 systemd unit，不处理其他服务。
+- Windows 重启会关闭整个 DSH Desktop 窗口再重新启动；以当前用户环境重新拉起，不保留启动时的特殊命令行参数。
+- Windows 路径只支持 DSH Desktop 的 Host 进程；在普通命令行 `dsh` 进程里会提示不可用。
+- 重载不是万能的：宿主模块或未托管插件会继续跑旧代码，提示「需整体重启」时请用重启。
+- 完整边界、实现机制与验证方法见 [Instructions.md](Instructions.md)。
 
-## 问题与建议
+## 性能与安全
 
-遇到问题请开 [Issue](https://github.com/wellsoren/dsh-restart/issues)；PR 也欢迎。
+- 重载走宿主 HMR，通常 1 秒内完成；重启在 Windows 上约 5–10 秒，Linux 上取决于 systemd 的 `RestartSec`。
+- Windows 助手只做四件事：等待、结束指定 PID 的 Electron 主进程、等待 Host 退出、启动原可执行文件；不写入注册表，不创建服务，不常驻。
+- 助手日志位于 `%LOCALAPPDATA%\dsh-restart\desktop-restart.log`，只记录 PID、路径与时间，不记录凭据。
+- 失败时不会强行结束不相关的进程：只有父进程映像名与 DSH Desktop 可执行文件一致时才执行重启。
+
+## 注意事项
+
+- 升级插件后重载或重启 DSH，再验证菜单行为。
+- 不要在 DSH 正在执行重要任务时重启；有代理运行时菜单会二次确认。
+- Windows 若安装了多份 DSH Desktop，请从需要重启的那份窗口内操作；插件按当前 Host 的父进程精确定位。
+- 测试重启功能时先保存工作；被中断的回合不会恢复。
+
+## 感谢
+
+感谢 DSH 社区与所有插件开发者。
+
+## 开源许可
+
+[MIT](LICENSE)
 
 ## English
 
-**dsh-restart** is built for DSH on Linux. It adds two rows to the sidebar "More" menu: **Reload plugins** (apply changed plugins and config in place, no process restart) and **Restart DSH** (graceful exit, then systemd brings it back).
+**dsh-restart** adds **Reload plugins** and **Restart DSH** to the DSH sidebar "More" menu.
 
-Requires DSH 0.2.x (≥ `0.2.2-rc.5`); restart needs DSH managed by systemd with `Restart=always`.
-
-1. In DSH, open **Plugins → Add plugin**.
-2. Enter `https://github.com/wellsoren/dsh-restart` (or clone the repo and pick the local directory), then enable it and refresh the page once.
-3. Run `/restart` once. If the unit is not configured yet, the plugin prints the exact systemd drop-in command for the unit that supervises DSH — copy, run, done.
+- **Linux**: restart relies on systemd; DSH must be supervised by a unit with `Restart=always`.
+- **Windows**: works inside DSH Desktop. A PowerShell helper launched outside the app's job object stops the Electron main process, waits for the Host to exit, then relaunches the original executable.
 
 Commands: `/reload`, `/restart`, `/restart now`, `/restart check`, `/restart status`.
 
-## License
-
-[MIT](LICENSE)
+See [Instructions.en.md](Instructions.en.md) for implementation details and verification.

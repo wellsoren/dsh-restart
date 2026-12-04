@@ -20,8 +20,8 @@
       ]
     }
   },
-  "version": "0.1.0",
-  "description": "Reload plugins or gracefully restart DeepSeek Harness (DSH) from the sidebar More menu",
+  "version": "0.1.2",
+  "description": "Reload plugins or restart DeepSeek Harness (DSH) from the sidebar More menu on Linux systemd and Windows Desktop",
   "license": "MIT",
   "private": true,
   "main": "./index.js",
@@ -39,15 +39,21 @@
     "deepseek-harness",
     "restart",
     "reload",
-    "systemd"
+    "systemd",
+    "windows",
+    "desktop"
   ],
   "files": [
     "index.js",
+    "desktop-restart.js",
+    "restart-helper.ps1",
     "client.js",
     "cordis.patch.yml",
     "icon.svg",
     "locale/*.json",
     "README.md",
+    "Instructions.md",
+    "Instructions.en.md",
     "LICENSE",
     "restart-location.png",
     "screenshots.json"

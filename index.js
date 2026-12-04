@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { promisify } from 'node:util'
+import { detectDesktopHost, spawnDesktopRestart } from './desktop-restart.js'
 const run = promisify(execFile)
 const SHOW_TIMEOUT_MS = 5000
 
@@ -31,8 +32,22 @@ async function show(props) {
   }))
 }
 
-// 契约探测：{ kind:'ok', restart } | { kind:'absent' } | { kind:'unavailable', detail }
+// 契约探测：{ kind:'ok', restart:'always'|'desktop' } | { kind:'absent' } | { kind:'unavailable', detail }
+// Windows 的 DSH Desktop 没有 systemd：Host 父进程就是 Electron 主进程，
+// 由 restart-helper.ps1 在作业对象之外结束主进程并重新拉起桌面版。
 async function probe() {
+  if (process.platform === 'win32') {
+    const desktop = await detectDesktopHost()
+    if (desktop.kind === 'desktop') {
+      return {
+        kind: 'ok',
+        restart: 'desktop',
+        parentPid: desktop.parentPid,
+        parentName: desktop.parentName,
+      }
+    }
+    return { kind: 'unavailable', detail: desktop.detail ?? '未检测到 DSH Desktop 主进程' }
+  }
   if (UNIT === null) return { kind: 'unavailable', detail: '本进程不在任何 systemd .service 的 cgroup 里' }
   try {
     const props = await show(['LoadState', 'Restart'])
@@ -49,7 +64,7 @@ function running(ctx) {
 }
 
 function ready(found) {
-  return found.kind === 'ok' && found.restart === 'always'
+  return found.kind === 'ok' && (found.restart === 'always' || found.restart === 'desktop')
 }
 
 // 首行是给客户端判定用的固定判词（§5.3 VERDICT），第二行起是给人看的说明
@@ -58,13 +73,21 @@ const VERDICT = { ok: '可以重启', busy: '有代理正在运行', blocked: '�
 // 菜单行的短说明：一行以内，长命令留给 /restart 与 /restart status
 function shortReason(found) {
   if (found.kind === 'absent') return `unit ${UNIT} 不存在或未加载`
-  if (found.kind === 'unavailable') return `systemctl 不可用：${found.detail}`
+  if (found.kind === 'unavailable') {
+    return process.platform === 'win32'
+      ? `Windows 桌面重启不可用：${found.detail}`
+      : `systemctl 不可用：${found.detail}`
+  }
   return `Restart=${found.restart}，未启用；/restart status 查看修复命令`
 }
 
 function contractHelp(found) {
   if (found.kind === 'absent') return `unit ${UNIT} 不存在或未加载（LoadState 不是 loaded）。`
-  if (found.kind === 'unavailable') return `无法执行 systemctl（${found.detail}），本机可能不是 systemd 托管。`
+  if (found.kind === 'unavailable') {
+    return process.platform === 'win32'
+      ? `无法执行 Windows 桌面重启（${found.detail}）。请在 DSH Desktop 窗口内使用本插件。`
+      : `无法执行 systemctl（${found.detail}），本机可能不是 systemd 托管。`
+  }
   return `当前 unit 的 Restart=${found.restart}，退出后不会自动拉起。\n`
     + `请先执行：sudo mkdir -p /etc/systemd/system/${UNIT}.d && `
     + `printf '[Service]\\nRestart=always\\nRestartSec=2\\n' | sudo tee /etc/systemd/system/${UNIT}.d/10-restart.conf && `
@@ -73,6 +96,10 @@ function contractHelp(found) {
 
 async function status(ctx) {
   const found = await probe()
+  if (found.kind === 'ok' && found.restart === 'desktop') {
+    return `运行方式=DSH Desktop；Host PID=${process.pid}，主进程 PID=${found.parentPid}；运行中代理=${running(ctx).length}\n`
+      + '重启会关闭当前窗口并自动重新打开。'
+  }
   const restart = found.kind === 'ok' ? found.restart : found.kind === 'absent' ? '（unit 不存在）' : '（systemctl 不可用）'
   const info = UNIT === null ? '（非 systemd 托管）'
     : await show(['MainPID', 'ActiveEnterTimestamp'])
@@ -116,13 +143,16 @@ export function apply(ctx) {
     if (!ready(found)) return { kind: 'error', text: `${VERDICT.blocked}\n${shortReason(found)}` }
     const n = running(ctx).length
     if (n > 0) return { kind: 'success', text: `${VERDICT.busy}\n${n} 个代理正在运行，重启会中断它们。` }
-    return { kind: 'success', text: `${VERDICT.ok}\nRestart=always，没有代理在运行。` }
+    const mode = found.restart === 'desktop'
+      ? `DSH Desktop（主进程 PID ${found.parentPid}）`
+      : 'Restart=always'
+    return { kind: 'success', text: `${VERDICT.ok}\n${mode}，没有代理在运行。` }
   }
 
   // 注册即 effect：插件卸载/重载时 disposer 自动执行
   ctx.effect(() => ctx.commands.register({
     name: 'restart',
-    description: '优雅重启 DSH（重启进程）',
+    description: '重启 DSH（Linux systemd 或 Windows DSH Desktop）',
     input: { hint: 'now | check | status' },
     handler: async (invocation) => {
       try {
@@ -138,6 +168,13 @@ export function apply(ctx) {
         if (arg !== 'now' && n > 0) {
           // 首行判词与 check() 一致：客户端二击被拒后可把行切回确认态（REVIEW-3 §2.1）
           return { kind: 'error', text: `${VERDICT.busy}\n${n} 个代理正在运行。确认中断它们请执行 /restart now。` }
+        }
+        if (found.restart === 'desktop') {
+          const helper = await spawnDesktopRestart()
+          return {
+            kind: 'success',
+            text: `正在重启 DSH Desktop（主进程 PID ${helper.parentPid}）；窗口会关闭，约 5–10 秒后自动重开。`,
+          }
         }
         if (!scheduleRestart(ctx)) return { kind: 'error', text: '宿主未提供 appExit，无法退出进程。' }
         return { kind: 'success', text: '正在优雅重启（退出码 0）；约 11–15 秒后页面自动重连。' }

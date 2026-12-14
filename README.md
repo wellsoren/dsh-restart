@@ -2,7 +2,7 @@
 
 给 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）侧边栏「更多」菜单加两行：**重载插件** 和 **重启 DSH**。
 
-当前版本：`0.1.2`。Linux（systemd 托管）与 Windows（DSH Desktop 桌面版）双平台支持；Linux 路径沿用 0.1.0 的 systemd 逻辑，Windows 路径为本次新增。
+当前版本：`0.1.3`。Linux（systemd 托管）与 Windows（DSH Desktop 桌面版）双平台支持；已兼容 DSH 0.3.0-rc.2 的客户端组件入口。
 
 一句话：**能重载就别重启，必须重启时重启得干净。**
 
@@ -33,10 +33,10 @@
 
 ## 如何安装和使用
 
-要求：DSH 0.2.x（≥ `0.2.2-rc.5`）。
+要求：DSH 0.2.x 或 0.3.x（≥ `0.2.2-rc.5`；已按 `0.3.0-rc.2` 核对组件入口并通过安装校验）。
 
 1. 打开 DSH 的 **插件（Plugins）→ 添加插件（Add plugin）**。
-2. 输入仓库地址 `https://github.com/wellsoren/dsh-restart`，或选择本地插件目录（当前修复版用本地目录安装）。
+2. 输入仓库地址 `https://github.com/wellsoren/dsh-restart`，或选择本地插件目录。
 3. 安装并启用后刷新一次页面，菜单才会出现。
 4. Linux：让 systemd 在 DSH 退出后自动拉起。执行一次 `/restart`，若未配置，插件会打印当前 unit 的 drop-in 命令，复制执行即可。
 5. Windows：确认 DSH 是从桌面窗口启动的（不是命令行里的 `dsh` 子进程），菜单中的「重启 DSH」会自动走桌面重启路径。
@@ -62,7 +62,7 @@
 
 ## 依赖和环境
 
-- DSH：`>=0.2.2-rc.5 <0.3.0-0`。
+- DSH：`>=0.2.2-rc.5 <0.4.0-0`。
 - Linux：systemd 托管的 DSH 进程；需要 unit 设置 `Restart=always`。
 - Windows：DSH Desktop 桌面版；使用系统自带的 Windows PowerShell 5.1，不额外安装依赖。
 - 不依赖网络；不读取凭据文件。

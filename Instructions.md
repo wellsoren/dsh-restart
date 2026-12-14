@@ -94,6 +94,7 @@ powershell.exe -NoProfile -Command "[void][scriptblock]::Create((Get-Content -Ra
 
 ## 6. 代码结构
 
+- `client.js` 优先从 `@deepseek-ai/dsh-client-ui-primitives/client` 加载浏览器组件；该子路径不存在或为空时回退到包根入口，以兼容 DSH 0.2.x 与 0.3.x。
 - `probe()` 是唯一的运行环境探测入口，返回 `ok` / `absent` / `unavailable`。
 - `ready()` 接受 `restart === 'always'`（Linux）或 `restart === 'desktop'`（Windows）。
 - `spawnDesktopRestart()` 接受可选的 `target` 注入，仅用于测试；生产路径从

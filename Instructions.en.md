@@ -85,6 +85,7 @@ Inside a systemd-managed test service, `/restart check` should return "可以重
 
 ## 6. Code layout
 
+- `client.js` loads browser components from `@deepseek-ai/dsh-client-ui-primitives/client` first and falls back to the package root when that subpath is absent or empty, covering both DSH 0.2.x and 0.3.x.
 - `probe()` is the only runtime probe; it returns `ok`, `absent`, or `unavailable`.
 - `ready()` accepts `restart === 'always'` (Linux) or `restart === 'desktop'` (Windows).
 - `spawnDesktopRestart()` accepts an optional `target` injection for tests only; production calls `detectDesktopHost()`.

@@ -2,8 +2,17 @@ window.__ModuleLoader__.load({
   id: '@local/dsh-restart',
   factory(require) {
     const React = require('react')
+    // DSH 0.3 起 primitives 的根入口是 Host 侧的空白模块，浏览器组件位于 ./client。
+    // 先取 ./client，保留对 0.2.x（根入口直接导出组件）的兼容回退。
+    let primitives
+    try {
+      primitives = require('@deepseek-ai/dsh-client-ui-primitives/client')
+    } catch {}
+    if (primitives?.MenuItemButton === undefined) {
+      primitives = require('@deepseek-ai/dsh-client-ui-primitives')
+    }
     const { MenuItemButton, StateDot, IconCordisPluginOutlineRegular, IconRefreshOutlineRegular,
-      IconWarningTriangleOutlineRegular, IconWarningOutlineRegular } = require('@deepseek-ai/dsh-client-ui-primitives')
+      IconWarningTriangleOutlineRegular, IconWarningOutlineRegular } = primitives
     const en = { restart: 'Restart DSH', reload: 'Reload plugins', armed: 'Click again to restart', within: 'Valid for {seconds}s',
       confirm: 'Confirm: interrupt and restart', restarting: 'Restarting…', reloading: 'Reloading…', needSession: 'Open a session first',
       failed: 'Failed', noResult: 'The command returned no result', blocked: 'Cannot restart' }

@@ -6,10 +6,10 @@ This document is for users who need the mechanism, troubleshooting details, or a
 
 | File | Purpose |
 | --- | --- |
-| `index.js` | Host side: registers `/restart` and `/reload`, probes the runtime, selects the restart path |
+| `index.js` | Host side: registers `/restart`, `/reload`, and session-less `/api/dsh-restart/*` routes; probes the runtime and selects the restart path |
 | `desktop-restart.js` | Windows support: detects a DSH Desktop Host and launches a PowerShell helper outside the app's job object |
 | `restart-helper.ps1` | Windows helper: waits, stops the Electron main process, waits for Host exit, relaunches DSH Desktop |
-| `client.js` | Client side: sidebar menu rows, two-click confirmation, status display |
+| `client.js` | Client side: sidebar menu rows, two-click confirmation, status display (calls `/api/dsh-restart/*` directly) |
 | `cordis.patch.yml` | Bundle patch that inserts the `dsh-restart` row |
 | `locale/*.json` | Chinese and English menu strings |
 
@@ -90,3 +90,10 @@ Inside a systemd-managed test service, `/restart check` should return "可以重
 - `ready()` accepts `restart === 'always'` (Linux) or `restart === 'desktop'` (Windows).
 - `spawnDesktopRestart()` accepts an optional `target` injection for tests only; production calls `detectDesktopHost()`.
 - Every path passed to `restart-helper.ps1` is absolute; the log records only PIDs, paths, and timestamps.
+- `ctx.inject(['connection'], ...)` registers four exact routes protected by DSH's Host/Origin checks and owner-only authentication:
+  - `GET /api/dsh-restart/check` → `{ kind, text }`
+  - `GET /api/dsh-restart/status` → `{ kind, text }`
+  - `POST /api/dsh-restart/reload` → `{ kind, text }`
+  - `POST /api/dsh-restart/restart` (optional JSON body `{ force?: boolean }`; non-boolean returns 400) → `{ kind, text }`
+  All responses set `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. When `connection` is absent, the plugin still loads and slash commands remain available.
+  Forwarding of browser `fetch('/api/dsh-restart/*')` in Windows DSH Desktop (Electron) has not been verified yet.

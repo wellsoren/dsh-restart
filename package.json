@@ -20,7 +20,7 @@
       ]
     }
   },
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Reload plugins or restart DeepSeek Harness (DSH) from the sidebar More menu on Linux systemd and Windows Desktop",
   "license": "MIT",
   "private": true,

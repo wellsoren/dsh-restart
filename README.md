@@ -2,7 +2,7 @@
 
 给 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）侧边栏「更多」菜单加两行：**重载插件** 和 **重启 DSH**。
 
-当前版本：`0.1.3`。Linux（systemd 托管）与 Windows（DSH Desktop 桌面版）双平台支持；已兼容 DSH 0.3.0-rc.2 的客户端组件入口。
+当前版本：`0.1.4`。Linux（systemd 托管）与 Windows（DSH Desktop 桌面版）双平台支持；已兼容 DSH 0.3.0-rc.2 的客户端组件入口；0.1.4 起侧边栏「更多」菜单改走无会话同源接口，不再要求打开会话，也不会向会话写入执行结果。
 
 一句话：**能重载就别重启，必须重启时重启得干净。**
 
@@ -17,12 +17,13 @@
 
 具体能力：
 
-- 侧边栏「更多」菜单直接操作，不需要记命令。
+- 侧边栏「更多」菜单直接操作，不需要打开会话、不需要记命令，结果只显示在菜单行内。
 - 重启前检查运行环境；检查不通过时明确说明原因，不会把服务停掉。
 - 有代理正在运行时先警告，二次确认后才中断。
 - Linux 自动从 `/proc/self/cgroup` 识别主管 DSH 的 systemd unit，不写死服务名。
 - Windows 自动识别 DSH Desktop 的 Host 进程与 Electron 主进程，由独立助手在应用进程之外完成重启。
 - Windows 的重启链路已用与桌面版同款的 Electron 子进程验证；真实窗口的端到端重启请在保存工作后执行一次 `/restart` 确认（开发机没有自动触发，以免中断当前会话）。
+- 0.1.4 的无会话同源接口 `/api/dsh-restart/*` 复用 `dsh-hi3d` 已验证的 `ctx.connection.fetch.register()` 模式；当前已完成语法检查、JSON 校验与 `dsh --profile web --dump-config`，Linux Web 与 Windows DSH Desktop 的端到端菜单点击**尚未在运行中进程实测**。
 
 ## 适用场景
 
@@ -86,6 +87,7 @@
 ## 注意事项
 
 - 升级插件后重载或重启 DSH，再验证菜单行为。
+- 从 `0.1.3` 及更早版本升级后，没有打开会话时也能直接点击侧边栏「更多」菜单里的「重载插件」和「重启 DSH」；若你在 Windows DSH Desktop 遇到菜单请求失败，可先用 `/restart`、`/reload` 命令替代。
 - 不要在 DSH 正在执行重要任务时重启；有代理运行时菜单会二次确认。
 - Windows 若安装了多份 DSH Desktop，请从需要重启的那份窗口内操作；插件按当前 Host 的父进程精确定位。
 - 测试重启功能时先保存工作；被中断的回合不会恢复。

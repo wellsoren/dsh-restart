@@ -14,12 +14,13 @@ window.__ModuleLoader__.load({
     const { MenuItemButton, StateDot, IconCordisPluginOutlineRegular, IconRefreshOutlineRegular,
       IconWarningTriangleOutlineRegular, IconWarningOutlineRegular } = primitives
     const en = { restart: 'Restart DSH', reload: 'Reload plugins', armed: 'Click again to restart', within: 'Valid for {seconds}s',
-      confirm: 'Confirm: interrupt and restart', restarting: 'Restarting…', reloading: 'Reloading…', needSession: 'Open a session first',
+      confirm: 'Confirm: interrupt and restart', restarting: 'Restarting…', reloading: 'Reloading…',
       failed: 'Failed', noResult: 'The command returned no result', blocked: 'Cannot restart' }
     const zh = { restart: '重启 DSH', reload: '重载插件', armed: '再次点击以重启', within: '{seconds} 秒内有效',
-      confirm: '确认中断并重启', restarting: '正在重启…', reloading: '正在重载…', needSession: '打开一个会话后可用',
+      confirm: '确认中断并重启', restarting: '正在重启…', reloading: '正在重载…',
       failed: '操作失败', noResult: '命令没有返回结果', blocked: '无法重启' }
     const NS = 'dshRestart'
+    const API = '/api/dsh-restart'
 
     // 宿主 restart check 的首行判词（§5.2 VERDICT）：宿主文案固定中文，客户端以此判定，不随界面语言变
     const VERDICT = { ok: '可以重启', busy: '有代理正在运行', blocked: '无法重启' }
@@ -50,10 +51,7 @@ window.__ModuleLoader__.load({
       return { title: title || fallback, detail: rest.join('\n') || null }
     }
 
-    function RestartMenu({ useSessions, onDismiss, t, api }) {
-      // 主视图里正在展示的会话；没有会话时两行禁用
-      const sessionId = useSessions(state => Object.values(state.byId)
-        .find(s => (s.retainedBy.mainView ?? 0) > 0)?.id)
+    function RestartMenu({ onDismiss, t, api }) {
       const [armed, setArmed] = React.useState(null)        // 重启行武装态 { tone, title, detail }（3s 复位）
       const [left, setLeft] = React.useState(3)             // 空闲武装的剩余秒数：3 → 2 → 1
       const [failed, setFailed] = React.useState(null)      // 重启行错误态（契约未就绪 / 执行失败）
@@ -75,12 +73,26 @@ window.__ModuleLoader__.load({
         onDismiss()
       }), [])
 
-      // 直接调 RPC 时行文本必须带前导 `/`（宿主 parseCommand 的正则要求），附件传空数组
-      const execute = async (line) => {
+      // 直接调用 Host 注册的无会话同源 API（受 DSH Host/Origin 与 owner 鉴权保护），不依赖打开的会话也不写入会话记录
+      const callApi = async (path, init = {}) => {
         try {
-          const r = await api.remote.commands.execute(sessionId, line, [])
-          if (r?.ok === false) return { kind: 'error', text: r.error?.message ?? t('failed') }
-          return r?.value?.result ?? { kind: 'error', text: t('noResult') }
+          const res = await fetch(`${API}${path}`, {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            ...init,
+          })
+          const text = await res.text()
+          let data = null
+          if (text) {
+            try { data = JSON.parse(text) } catch { data = null }
+          }
+          if (!res.ok) {
+            return { kind: 'error', text: data?.text ?? data?.error ?? `HTTP ${res.status}` }
+          }
+          if (typeof data?.kind !== 'string' || typeof data?.text !== 'string') {
+            return { kind: 'error', text: t('noResult') }
+          }
+          return data
         } catch (error) {
           return { kind: 'error', text: String(error?.message ?? error) }
         }
@@ -118,7 +130,11 @@ window.__ModuleLoader__.load({
             const forced = armed.tone === 'warn'
             disarm()
             setNote(t('restarting'))
-            const result = await execute(forced ? '/restart now' : '/restart')
+            const result = await callApi('/restart', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ force: forced }),
+            })
             if (result.kind === 'error') {
               setNote(null)
               const { title, detail } = split(result.text, t('blocked'))
@@ -129,7 +145,7 @@ window.__ModuleLoader__.load({
             }
             return
           }
-          const result = await execute('/restart check')     // 首击（或失败后重试）：只检查，不执行
+          const result = await callApi('/check', { method: 'GET' }) // 首击（或失败后重试）：只检查，不执行
           const { title, detail } = split(result.text, t('blocked'))
           if (result.kind === 'error') { setFailed({ tone: 'error', title, detail }); return }
           setFailed(null)
@@ -145,7 +161,7 @@ window.__ModuleLoader__.load({
         setBusy(true)
         try {
           setReloadRow({ tone: 'loading', title: t('reloading') })
-          const result = await execute('/reload')            // 与 /reload 共用同一 Host handler
+          const result = await callApi('/reload', { method: 'POST' }) // 与 /reload 共用同一 Host handler
           const row = split(result.text, t('failed'))
           setReloadRow(result.kind === 'error'
             ? { tone: 'error', ...row }
@@ -163,8 +179,7 @@ window.__ModuleLoader__.load({
         ? { tone: 'loading', title: note }
         : armed !== null ? { tone: armed.tone, title: armed.title, detail: armedDetail }
           : failed ?? { tone: 'idle', title: t('restart') }
-      const disabled = sessionId === undefined || busy
-      const disabledReason = sessionId === undefined ? t('needSession') : undefined
+      const disabled = busy
 
       return h(React.Fragment, null,
         h(MenuItemButton, {
@@ -172,11 +187,11 @@ window.__ModuleLoader__.load({
           icon: reloadRow?.tone === 'loading' ? spinner()
             : h('span', { style: { display: 'inline-flex', color: `var(${TONE[reloadRow?.tone] ?? TONE.idle})` } },
               h(IconCordisPluginOutlineRegular, { size: 16 })),
-          disabled, disabledReason, onSelect: reload,
+          disabled, onSelect: reload,
         }, reloadRow == null ? t('reload') : h(Label, reloadRow)),
         h(MenuItemButton, {
           icon: row.tone === 'loading' ? spinner() : iconFor(row.tone, ICON[row.tone] ?? ICON.idle),
-          disabled, disabledReason, onSelect: restart,
+          disabled, onSelect: restart,
         }, h(Label, row)),
       )
     }

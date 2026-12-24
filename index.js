@@ -124,6 +124,33 @@ function scheduleRestart(ctx) {
 }
 
 const REASON = { 'host-module': '宿主模块', 'unmanaged-plugin': '未托管插件', 'module-comparison': '无法比对' }
+const ROUTE_PREFIX = '/api/dsh-restart'
+
+function jsonResponse(payload, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  })
+}
+
+async function readJsonBody(request) {
+  const text = await request.text()
+  if (text.trim() === '') return {}
+  let parsed
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw Object.assign(new Error('请求体不是合法 JSON'), { status: 400 })
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw Object.assign(new Error('请求体必须是 JSON 对象'), { status: 400 })
+  }
+  return parsed
+}
 
 function formatReload(r) {
   const parts = []
@@ -139,14 +166,59 @@ function formatReload(r) {
 export function apply(ctx) {
   // check：菜单首击与 composer 共用。首行判词是 §5.3 VERDICT 的契约，第二行起是短说明。
   async function check() {
-    const found = await probe()
-    if (!ready(found)) return { kind: 'error', text: `${VERDICT.blocked}\n${shortReason(found)}` }
-    const n = running(ctx).length
-    if (n > 0) return { kind: 'success', text: `${VERDICT.busy}\n${n} 个代理正在运行，重启会中断它们。` }
-    const mode = found.restart === 'desktop'
-      ? `DSH Desktop（主进程 PID ${found.parentPid}）`
-      : 'Restart=always'
-    return { kind: 'success', text: `${VERDICT.ok}\n${mode}，没有代理在运行。` }
+    try {
+      const found = await probe()
+      if (!ready(found)) return { kind: 'error', text: `${VERDICT.blocked}\n${shortReason(found)}` }
+      const n = running(ctx).length
+      if (n > 0) return { kind: 'success', text: `${VERDICT.busy}\n${n} 个代理正在运行，重启会中断它们。` }
+      const mode = found.restart === 'desktop'
+        ? `DSH Desktop（主进程 PID ${found.parentPid}）`
+        : 'Restart=always'
+      return { kind: 'success', text: `${VERDICT.ok}\n${mode}，没有代理在运行。` }
+    } catch (error) {
+      return { kind: 'error', text: `检查失败：${error?.message ?? error}` }
+    }
+  }
+
+  async function getStatus() {
+    try {
+      return { kind: 'success', text: await status(ctx) }
+    } catch (error) {
+      return { kind: 'error', text: `读取状态失败：${error?.message ?? error}` }
+    }
+  }
+
+  async function runRestart(arg) {
+    try {
+      const found = await probe()
+      if (!ready(found)) return { kind: 'error', text: `${VERDICT.blocked}\n${contractHelp(found)}` }
+      const n = running(ctx).length
+      if (arg !== 'now' && n > 0) {
+        // 首行判词与 check() 一致：客户端二击被拒后可把行切回确认态（REVIEW-3 §2.1）
+        return { kind: 'error', text: `${VERDICT.busy}\n${n} 个代理正在运行。确认中断它们请执行 /restart now。` }
+      }
+      if (found.restart === 'desktop') {
+        const helper = await spawnDesktopRestart()
+        return {
+          kind: 'success',
+          text: `正在重启 DSH Desktop（主进程 PID ${helper.parentPid}）；窗口会关闭，约 5–10 秒后自动重开。`,
+        }
+      }
+      if (!scheduleRestart(ctx)) return { kind: 'error', text: '宿主未提供 appExit，无法退出进程。' }
+      return { kind: 'success', text: '正在优雅重启（退出码 0）；约 11–15 秒后页面自动重连。' }
+    } catch (error) {
+      return { kind: 'error', text: `重启失败：${error?.message ?? error}` }
+    }
+  }
+
+  async function runReload() {
+    const hmr = ctx.get('hmr')
+    if (hmr === undefined) return { kind: 'error', text: '本进程未启用 HMR（无 profileContext），无法热重载。' }
+    try {
+      return { kind: 'success', text: formatReload(await hmr.runExclusive(() => hmr.reconcileProfile())) }
+    } catch (error) {
+      return { kind: 'error', text: `重载失败：${error?.message ?? error}` }
+    }
   }
 
   // 注册即 effect：插件卸载/重载时 disposer 自动执行
@@ -155,46 +227,60 @@ export function apply(ctx) {
     description: '重启 DSH（Linux systemd 或 Windows DSH Desktop）',
     input: { hint: 'now | check | status' },
     handler: async (invocation) => {
-      try {
-        const arg = invocation.rawInput.trim()
-        if (arg === 'check') return await check()
-        if (arg === 'status') return { kind: 'success', text: await status(ctx) }
-        // 白名单：拼错的子命令不能落到重启路径上（REVIEW-3 §2.2）
-        if (arg !== '' && arg !== 'now') return { kind: 'error', text: '用法：/restart [now | check | status]' }
-
-        const found = await probe()
-        if (!ready(found)) return { kind: 'error', text: `${VERDICT.blocked}\n${contractHelp(found)}` }
-        const n = running(ctx).length
-        if (arg !== 'now' && n > 0) {
-          // 首行判词与 check() 一致：客户端二击被拒后可把行切回确认态（REVIEW-3 §2.1）
-          return { kind: 'error', text: `${VERDICT.busy}\n${n} 个代理正在运行。确认中断它们请执行 /restart now。` }
-        }
-        if (found.restart === 'desktop') {
-          const helper = await spawnDesktopRestart()
-          return {
-            kind: 'success',
-            text: `正在重启 DSH Desktop（主进程 PID ${helper.parentPid}）；窗口会关闭，约 5–10 秒后自动重开。`,
-          }
-        }
-        if (!scheduleRestart(ctx)) return { kind: 'error', text: '宿主未提供 appExit，无法退出进程。' }
-        return { kind: 'success', text: '正在优雅重启（退出码 0）；约 11–15 秒后页面自动重连。' }
-      } catch (error) {
-        return { kind: 'error', text: `重启失败：${error?.message ?? error}` }
-      }
+      const arg = invocation.rawInput.trim()
+      if (arg === 'check') return await check()
+      if (arg === 'status') return await getStatus()
+      // 白名单：拼错的子命令不能落到重启路径上（REVIEW-3 §2.2）
+      if (arg !== '' && arg !== 'now') return { kind: 'error', text: '用法：/restart [now | check | status]' }
+      return await runRestart(arg)
     },
   }))
 
   ctx.effect(() => ctx.commands.register({
     name: 'reload',
     description: '重载插件与配置（不重启进程）',
-    handler: async () => {
-      const hmr = ctx.get('hmr')
-      if (hmr === undefined) return { kind: 'error', text: '本进程未启用 HMR（无 profileContext），无法热重载。' }
-      try {
-        return { kind: 'success', text: formatReload(await hmr.runExclusive(() => hmr.reconcileProfile())) }
-      } catch (error) {
-        return { kind: 'error', text: `重载失败：${error?.message ?? error}` }
-      }
-    },
+    handler: runReload,
   }))
+
+  // 无会话同源 API：供侧边栏「更多」菜单直接调用，不依赖打开的会话，也不向会话写结果。
+  // connection 走可选 inject，宿主未提供时仍保留 /restart、/reload 命令。
+  ctx.inject(['connection'], (connCtx) => {
+    const routes = [
+      { subPath: '/check', methods: ['GET'], handle: check },
+      { subPath: '/status', methods: ['GET'], handle: getStatus },
+      { subPath: '/reload', methods: ['POST'], handle: runReload },
+      {
+        subPath: '/restart',
+        methods: ['POST'],
+        handle: async (request) => {
+          const body = await readJsonBody(request)
+          if (body.force !== undefined && typeof body.force !== 'boolean') {
+            throw Object.assign(new Error('force 必须是布尔值'), { status: 400 })
+          }
+          return await runRestart(body.force === true ? 'now' : '')
+        },
+      },
+    ]
+    const disposers = routes.map(({ subPath, methods, handle }) =>
+      connCtx.connection.fetch.register({
+        path: `${ROUTE_PREFIX}${subPath}`,
+        methods,
+        requestBody: 'buffered',
+        fetch: async (request) => {
+          try {
+            return jsonResponse(await handle(request))
+          } catch (error) {
+            const statusCode = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600
+              ? error.status
+              : 500
+            return jsonResponse({ kind: 'error', text: error?.message ?? String(error) }, statusCode)
+          }
+        },
+      }))
+    connCtx.effect(() => () => {
+      for (const dispose of disposers) {
+        void Promise.resolve(dispose?.()).catch(() => {})
+      }
+    }, 'dsh-restart: api routes')
+  })
 }

@@ -6,10 +6,10 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `index.js` | Host 半边：注册 `/restart`、`/reload` 命令，探测运行环境，选择重启路径 |
+| `index.js` | Host 半边：注册 `/restart`、`/reload` 命令及无会话同源接口 `/api/dsh-restart/*`，探测运行环境，选择重启路径 |
 | `desktop-restart.js` | Windows 桌面支持：识别 DSH Desktop Host、构造并启动作业对象之外的 PowerShell 助手 |
 | `restart-helper.ps1` | Windows 重启助手：等待、结束 Electron 主进程、等待 Host 退出、重新启动 DSH Desktop |
-| `client.js` | Client 半边：侧边栏「更多」菜单两行、双击确认、状态展示 |
+| `client.js` | Client 半边：侧边栏「更多」菜单两行、双击确认、状态展示（直接调用 `/api/dsh-restart/*`） |
 | `cordis.patch.yml` | Bundle patch，插入 `dsh-restart` 插件行 |
 | `locale/*.json` | 菜单中英文文案 |
 
@@ -100,3 +100,10 @@ powershell.exe -NoProfile -Command "[void][scriptblock]::Create((Get-Content -Ra
 - `spawnDesktopRestart()` 接受可选的 `target` 注入，仅用于测试；生产路径从
   `detectDesktopHost()` 自动取父进程信息。
 - `restart-helper.ps1` 的所有路径参数都由 Node 侧用绝对路径传入，日志只写 PID、路径和时间。
+- `ctx.inject(['connection'], ...)` 注册 4 条精确路由（受 DSH Host/Origin 与 owner 鉴权保护）：
+  - `GET /api/dsh-restart/check` → `{ kind, text }`
+  - `GET /api/dsh-restart/status` → `{ kind, text }`
+  - `POST /api/dsh-restart/reload` → `{ kind, text }`
+  - `POST /api/dsh-restart/restart`（可选 JSON 体 `{ force?: boolean }`，非布尔值返回 400）→ `{ kind, text }`
+  响应统一带 `Cache-Control: no-store` 和 `X-Content-Type-Options: nosniff`。宿主未提供 `connection` 时插件仍正常加载，slash 命令继续可用。
+  Windows DSH Desktop（Electron）下前端 `fetch('/api/dsh-restart/*')` 的 IPC 转发尚未验证。

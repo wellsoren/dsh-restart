@@ -2,7 +2,7 @@
 
 给 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）侧边栏「更多」菜单加两行：**重载插件** 和 **重启 DSH**。
 
-当前版本：`0.1.5`。Linux（systemd 托管）与 Windows（DSH Desktop 桌面版）双平台支持；已兼容 DSH 0.2.x / 0.3.x / 0.4.x（按 `0.4.0-rc.2` 实测校验）；0.1.4 起侧边栏「更多」菜单改走无会话同源接口，不再要求打开会话，也不会向会话写入执行结果。
+当前版本：`0.1.6`。Linux（systemd 托管）与 Windows（DSH Desktop 桌面版）双平台支持；已兼容 DSH 0.2.x / 0.3.x / 0.4.x（按 `0.4.0-rc.2` 实测校验）；0.1.4 起侧边栏「更多」菜单改走无会话同源接口，不再要求打开会话，也不会向会话写入执行结果。
 
 一句话：**能重载就别重启，必须重启时重启得干净。**
 

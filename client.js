@@ -197,6 +197,8 @@ window.__ModuleLoader__.load({
     }
 
     return {
+      // DSH 0.4 起关联服务键名规范改为 `remote:commands`；0.4.0-rc.2 的 Cordis 仍通过 P19
+      // 静默将 `.` 规范化为 `:`，保留 `remote.commands` 以兼容 DSH 0.2.x / 0.3.x。
       inject: ['slots', 'remote', 'remote.commands', 'commandUi', 'locale'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }))

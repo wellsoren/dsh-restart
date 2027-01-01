@@ -95,6 +95,8 @@ powershell.exe -NoProfile -Command "[void][scriptblock]::Create((Get-Content -Ra
 ## 6. 代码结构
 
 - `client.js` 优先从 `@deepseek-ai/dsh-client-ui-primitives/client` 加载浏览器组件；该子路径不存在或为空时回退到包根入口，以兼容 DSH 0.2.x 与 0.3.x。
+- `client.js` 的 `inject` 保留 `'remote.commands'`：DSH 0.4.0-rc.2 中 Cordis 仍通过 P19 兼容层将 `.` 规范化为 `:`（`remote:commands`），保留 `.` 写法可继续兼容 DSH 0.2.x / 0.3.x；未来移除 0.2.x / 0.3.x 支持（或升级至 0.5.x）时需迁移为 `'remote:commands'`。
+- DSH 0.4.0-rc.2 兼容核对范围：`commands.register`、`agents.list`、`hmr.reconcileProfile`、`connection.fetch.register`、`commandUi`（由 `@deepseek-ai/dsh-client-commands` 提供）、`locale`、`connection/reset`（双参数调用）、`sidebar.panellist.actions` 插槽与 `onDismiss`、以及 `dsh-client-ui-primitives/client` 的 6 个导出符号。
 - `probe()` 是唯一的运行环境探测入口，返回 `ok` / `absent` / `unavailable`。
 - `ready()` 接受 `restart === 'always'`（Linux）或 `restart === 'desktop'`（Windows）。
 - `spawnDesktopRestart()` 接受可选的 `target` 注入，仅用于测试；生产路径从

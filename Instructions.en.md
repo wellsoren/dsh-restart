@@ -86,6 +86,8 @@ Inside a systemd-managed test service, `/restart check` should return "可以重
 ## 6. Code layout
 
 - `client.js` loads browser components from `@deepseek-ai/dsh-client-ui-primitives/client` first and falls back to the package root when that subpath is absent or empty, covering both DSH 0.2.x and 0.3.x.
+- `client.js` keeps `'remote.commands'` in `inject`: DSH 0.4.0-rc.2 still normalizes `.` to `:` (`remote:commands`) via Cordis P19 compatibility, preserving DSH 0.2.x / 0.3.x support; migrate to `'remote:commands'` when dropping 0.2.x / 0.3.x support (or targeting 0.5.x).
+- DSH 0.4.0-rc.2 compatibility checks cover `commands.register`, `agents.list`, `hmr.reconcileProfile`, `connection.fetch.register`, `commandUi` (provided by `@deepseek-ai/dsh-client-commands`), `locale`, `connection/reset` (two-argument form), the `sidebar.panellist.actions` slot with `onDismiss`, and all six exports from `dsh-client-ui-primitives/client`.
 - `probe()` is the only runtime probe; it returns `ok`, `absent`, or `unavailable`.
 - `ready()` accepts `restart === 'always'` (Linux) or `restart === 'desktop'` (Windows).
 - `spawnDesktopRestart()` accepts an optional `target` injection for tests only; production calls `detectDesktopHost()`.
